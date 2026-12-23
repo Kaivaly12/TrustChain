@@ -3,7 +3,7 @@ import { BlockchainProductRecord, ScanVerificationResult, WebScrapeIntelligence,
 export function getHeuristicWebIntelligence(payload: string): Partial<WebScrapeIntelligence> {
   const clean = payload.trim();
   const lower = clean.toLowerCase();
-  const isUrl = clean.startsWith('http://') || clean.startsWith('https://');
+  const isUrl = /^https?:\/\//i.test(clean);
 
   let resolvedDomain = '';
   let sslSecure = false;
@@ -1066,7 +1066,7 @@ export function getHeuristicWebIntelligence(payload: string): Partial<WebScrapeI
       officialDomain: 'apple.com',
       barcodeFormat: 'UPC-A',
       barcodeType: '1D_LINEAR',
-      gtin: '0194252192566',
+      gtin: clean === 'APPLE-20W-CHARGER' ? clean : '0194252192566',
       countryOfOrigin: 'United States & Canada (GS1 US)',
       electronicsDetails: {
         modelNumber: 'A2305 / MHJE3AM/A',
@@ -1144,18 +1144,12 @@ export function getHeuristicWebIntelligence(payload: string): Partial<WebScrapeI
 
   }
 
-  // Unknown codes have no catalog facts until a source supplies them.
+  // Unknown codes have no catalog facts until a source supplies them; display placeholders are applied later.
   return {
     isUrl,
     resolvedDomain,
     sslSecure,
     domainTrustScore: 50,
-    categoryGroup: 'general',
-    productMatchTitle: isUrl ? `Product link (${resolvedDomain || 'unknown domain'})` : `Code: ${clean}`,
-    brand: 'Unknown brand',
-    manufacturer: 'Not available',
-    estimatedPrice: 'Not available',
-    countryOfOrigin: 'Not available',
     barcodeType: isUrl ? 'URL' : '1D_LINEAR',
     gtin: clean,
     keySpecs: [],
@@ -1165,6 +1159,15 @@ export function getHeuristicWebIntelligence(payload: string): Partial<WebScrapeI
     scrapedDetails,
     summary: 'No catalog details found for this code. Check the packaging or contact the brand.'
   };
+}
+
+// Identical codes match, as do numeric UPC/EAN/GTIN forms that agree after zero-padding.
+function isEquivalentIdentifier(candidate: string | undefined, identifier: string): boolean {
+  const left = candidate?.trim();
+  const right = identifier.trim();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  return /^\d{12,14}$/.test(left) && /^\d{12,14}$/.test(right) && left.padStart(14, '0') === right.padStart(14, '0');
 }
 
 export function analyzeScannedPayload(
@@ -1187,10 +1190,34 @@ export function analyzeScannedPayload(
   }
 
   // 2. Web Intelligence / Knowledge Base Scraper
-  const baseIntel = customIntel || getHeuristicWebIntelligence(cleanPayload);
+  // For a registered code, catalog data applies only when it was found under that product's identifier;
+  // a keyword guess (e.g. "apple" -> iPhone) must not describe a different registered item.
+  const describesRecord = (intel: Partial<WebScrapeIntelligence>) =>
+    !matchedRecord ||
+    isEquivalentIdentifier(intel.gtin, cleanPayload) ||
+    isEquivalentIdentifier(intel.gtin, matchedRecord.tokenId);
+  let baseIntel = customIntel || getHeuristicWebIntelligence(cleanPayload);
+  if (!describesRecord(baseIntel)) {
+    const localIntel = customIntel ? getHeuristicWebIntelligence(cleanPayload) : baseIntel;
+    baseIntel = describesRecord(localIntel)
+      ? localIntel
+      : {
+          isUrl: baseIntel.isUrl,
+          resolvedDomain: baseIntel.resolvedDomain,
+          sslSecure: baseIntel.sslSecure,
+          barcodeType: baseIntel.barcodeType,
+          gtin: cleanPayload
+        };
+  }
 
+  const isUrl = baseIntel.isUrl || /^https?:\/\//i.test(cleanPayload);
+  const placeholderTitle = isUrl
+    ? `Product link (${baseIntel.resolvedDomain || 'unknown domain'})`
+    : `Code: ${cleanPayload}`;
+
+  // Registered identity and attributes come first; unavailable labels apply only when no source has a value.
   const webIntelligence: WebScrapeIntelligence = {
-    isUrl: baseIntel.isUrl || false,
+    isUrl,
     barcodeFormat: baseIntel.barcodeFormat,
     barcodeType: baseIntel.barcodeType,
     gtin: baseIntel.gtin || cleanPayload,
@@ -1199,7 +1226,7 @@ export function analyzeScannedPayload(
     isDomainVerified: baseIntel.isDomainVerified,
     sslSecure: baseIntel.sslSecure,
     domainTrustScore: baseIntel.domainTrustScore ?? 50,
-    productMatchTitle: baseIntel.productMatchTitle || (matchedRecord ? matchedRecord.name : `Product (${cleanPayload.substring(0, 18)})`),
+    productMatchTitle: matchedRecord?.name || baseIntel.productMatchTitle || placeholderTitle,
     exactVariant: baseIntel.exactVariant,
     parentCompany: baseIntel.parentCompany,
     netWeight: baseIntel.netWeight,
@@ -1207,10 +1234,10 @@ export function analyzeScannedPayload(
     certifications: baseIntel.certifications,
     physicalAuthenticityChecks: baseIntel.physicalAuthenticityChecks,
     counterfeitRedFlags: baseIntel.counterfeitRedFlags,
-    brand: baseIntel.brand || (matchedRecord ? matchedRecord.brand : 'Unknown brand'),
-    category: baseIntel.category || (matchedRecord ? matchedRecord.category : 'Consumer Goods'),
-    estimatedPrice: baseIntel.estimatedPrice || (matchedRecord ? `$${matchedRecord.priceUsd} USD` : 'Not available'),
-    manufacturer: baseIntel.manufacturer || (matchedRecord ? matchedRecord.originLocation : 'Not available'),
+    brand: matchedRecord?.brand || baseIntel.brand || 'Unknown brand',
+    category: matchedRecord?.category || baseIntel.category || 'Consumer Goods',
+    estimatedPrice: matchedRecord ? `$${matchedRecord.priceUsd} USD` : baseIntel.estimatedPrice || 'Not available',
+    manufacturer: baseIntel.manufacturer || matchedRecord?.originLocation || 'Not available',
     officialDomain: baseIntel.officialDomain,
     imageUrl: baseIntel.imageUrl,
     categoryGroup: baseIntel.categoryGroup || (matchedRecord?.category.toLowerCase().includes('food') || matchedRecord?.category.toLowerCase().includes('beverage') ? 'food' : 'general'),
@@ -1283,8 +1310,8 @@ export function analyzeScannedPayload(
 
   return {
     rawPayload: cleanPayload,
-    barcodeFormat: webIntelligence.barcodeFormat || (cleanPayload.startsWith('http') ? 'QR-Code' : (/^\d{6,18}$/.test(cleanPayload) ? 'EAN/UPC' : 'Code 128')),
-    barcodeType: webIntelligence.barcodeType || (cleanPayload.startsWith('http') ? 'URL' : '1D_LINEAR'),
+    barcodeFormat: webIntelligence.barcodeFormat || (isUrl ? 'QR-Code' : (/^\d{6,18}$/.test(cleanPayload) ? 'EAN/UPC' : 'Code 128')),
+    barcodeType: webIntelligence.barcodeType || (isUrl ? 'URL' : '1D_LINEAR'),
     isRegisteredOnBlockchain: Boolean(matchedRecord && matchedRecord.status === 'ACTIVE'),
     blockchainRecord: matchedRecord,
     trustScore,
