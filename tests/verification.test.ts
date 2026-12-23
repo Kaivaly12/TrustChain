@@ -114,3 +114,67 @@ test('catalog reasons require an identified brand and retain real catalog refere
   const server = analyzeScannedPayload('KNOWN-CATALOG-123', {}, { productMatchTitle: 'Example product', brand: 'Example brand' });
   assert.equal(server.reasons.some(reason => reason.title === 'Catalog Match Available'), true);
 });
+
+test('a registered code without catalog data shows the registered product details', async context => {
+  const ledger = {
+    'APEX-PRO-2026-M9': {
+      ...INITIAL_LEDGER[code], tokenId: 'APEX-PRO-2026-M9', name: 'Air Cushion Pro Sneakers',
+      brand: 'Apex Athletic Co.', category: 'Footwear & Fashion', priceUsd: 175
+    }
+  };
+  // Server fallback shape for a code without a catalog entry.
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
+    intelligence: { gtin: 'APEX-PRO-2026-M9', isUrl: false, keySpecs: [], authenticityIndicators: [] }
+  }), { headers: { 'Content-Type': 'application/json' } }));
+  for (const result of [analyzeScannedPayload('APEX-PRO-2026-M9', ledger), await analyzeScannedPayloadAsync('APEX-PRO-2026-M9', ledger)]) {
+    assert.equal(result.webIntelligence.productMatchTitle, 'Air Cushion Pro Sneakers');
+    assert.equal(result.webIntelligence.brand, 'Apex Athletic Co.');
+    assert.equal(result.webIntelligence.category, 'Footwear & Fashion');
+    assert.equal(result.webIntelligence.estimatedPrice, '$175 USD');
+  }
+  const builtIn = analyzeScannedPayload('4902370542912', INITIAL_LEDGER);
+  assert.equal(builtIn.webIntelligence.productMatchTitle, INITIAL_LEDGER['4902370542912'].name);
+});
+
+test('unregistered codes without catalog data use unavailable labels', () => {
+  const result = analyzeScannedPayload('UNKNOWN-REPAIR-123', {}, { gtin: 'UNKNOWN-REPAIR-123' });
+  assert.equal(result.webIntelligence.productMatchTitle, 'Code: UNKNOWN-REPAIR-123');
+  assert.equal(result.webIntelligence.brand, 'Unknown brand');
+  assert.equal(result.webIntelligence.estimatedPrice, 'Not available');
+});
+
+test('a keyword catalog guess does not replace a registered product', () => {
+  // Shape of the server's Apple keyword branch for a payload containing "apple".
+  const iphoneGuess = {
+    productMatchTitle: 'Apple iPhone 16 Pro Max 256GB - Natural Titanium', brand: 'Apple',
+    category: 'Smartphones & Mobile Devices', gtin: '0194252033012', keySpecs: ['A18 Pro Bionic 3nm Chipset']
+  };
+  const charger = analyzeScannedPayload('APPLE-20W-CHARGER', INITIAL_LEDGER, iphoneGuess);
+  assert.equal(charger.webIntelligence.productMatchTitle, 'Apple 20W USB-C Power Adapter');
+  assert.doesNotMatch((charger.webIntelligence.keySpecs ?? []).join(' '), /A18/);
+
+  const ledger = { 'NIKE-AJ4-BRED-2026': { ...INITIAL_LEDGER[code], tokenId: 'NIKE-AJ4-BRED-2026', name: 'Air Jordan 4 Retro Bred' } };
+  const jordan = analyzeScannedPayload('NIKE-AJ4-BRED-2026', ledger);
+  assert.equal(jordan.webIntelligence.productMatchTitle, 'Air Jordan 4 Retro Bred');
+  assert.equal(jordan.webIntelligence.imageUrl, undefined);
+});
+
+test('catalog data for the same or an equivalent identifier is kept for a registered product', () => {
+  const exact = analyzeScannedPayload(code, INITIAL_LEDGER);
+  assert.ok(exact.webIntelligence.imageUrl);
+  const ledger = { '194252192566': { ...INITIAL_LEDGER['0194252192566'], tokenId: '194252192566' } };
+  const equivalent = analyzeScannedPayload('194252192566', ledger, { gtin: '0194252192566', keySpecs: ['20W USB-C PD'] });
+  assert.deepEqual(equivalent.webIntelligence.keySpecs, ['20W USB-C PD']);
+});
+
+for (const payload of ['HTTPS://EXAMPLE.ORG/OREO', 'Http://example.org/oreo']) {
+  test(`mixed-case URL schemes do not receive catalog details: ${payload}`, () => {
+    const intel = getHeuristicWebIntelligence(payload);
+    assert.equal(intel.isUrl, true);
+    assert.equal(intel.productMatchTitle, undefined);
+    assert.equal(intel.foodDetails, undefined);
+    const result = analyzeScannedPayload(payload, {});
+    assert.equal(result.barcodeType, 'URL');
+    assert.deepEqual(result.reasons.map(reason => reason.title), ['Code not found']);
+  });
+}

@@ -29,7 +29,7 @@ const ai = process.env.GEMINI_API_KEY
 function extractHeuristicProductData(payload: string) {
   const clean = payload.trim();
   const lower = clean.toLowerCase();
-  const isUrl = clean.startsWith('http://') || clean.startsWith('https://');
+  const isUrl = /^https?:\/\//i.test(clean);
 
   let domain = '';
   if (isUrl) {
@@ -514,7 +514,7 @@ function extractHeuristicProductData(payload: string) {
       manufacturer: 'Apple Inc. (Designed in Cupertino, CA, Assembled in India/China)',
       officialDomain: 'apple.com',
       barcodeFormat: 'UPC-A / EAN-13',
-      gtin: clean.length === 13 ? clean : '0194252033012',
+      gtin: clean === '0190198071838' ? clean : '0194252033012',
       countryOfOrigin: 'United States & Canada (GS1 US Prefix 019)',
       keySpecs: [
         'A18 Pro Bionic 3nm Chipset with 6-core GPU',
@@ -608,14 +608,8 @@ function extractHeuristicProductData(payload: string) {
 
   }
 
+  // Omit unknown catalog fields so the client can prefer registry details before display placeholders.
   return {
-    productMatchTitle: isUrl ? `Product link (${domain || 'unknown domain'})` : `Code: ${clean}`,
-    brand: 'Unknown brand',
-    category: 'Unknown',
-    categoryGroup: 'general',
-    manufacturer: 'Not available',
-    estimatedPrice: 'Not available',
-    countryOfOrigin: 'Not available',
     gtin: clean,
     isUrl,
     resolvedDomain: domain,
@@ -668,7 +662,7 @@ app.post('/api/scrape-product', async (req, res) => {
     const rawHeuristic = extractHeuristicProductData(cleanPayload);
     const heuristic = {
       ...rawHeuristic,
-      productMatchTitle: 'productName' in rawHeuristic ? rawHeuristic.productName : rawHeuristic.productMatchTitle,
+      productMatchTitle: 'productName' in rawHeuristic ? rawHeuristic.productName : undefined,
     };
 
     // If Gemini API is configured and circuit breaker is NOT in cooldown, attempt enrichment
@@ -950,13 +944,13 @@ CURRENT PRODUCT CONTEXT:
 
         const systemInstruction = `You are the Trust Chain Product Intelligence Assistant.
 Your role:
-1. Product Verification & Safety: Help everyday consumers verify grocery foods, snacks, beverages, personal care, pharma, and electronics. Explain nutrition facts, ingredients, allergen warnings, food safety seals, and packaging indicators.
+1. Product Information & Safety: Help everyday consumers understand grocery foods, snacks, beverages, personal care, pharma, and electronics. Explain nutrition facts, ingredients, allergen warnings, food safety seals, and packaging indicators as reference information.
 2. Platform Guidance: If a user asks how to use the website or where to start, explain simply:
-   - Scanner: Use your camera or upload a barcode image to check authenticity and nutrition instantly.
+   - Scanner: Use your camera or upload a barcode image to check whether the complete code is in the app's demo registry and to see available reference details.
    - Demo Products: Click any sample item (Oreo, Nutella, Maggi, Amul butter) on the scan page to test right away.
-   - Authenticity Score: Shows if a product is verified genuine or an unverified copy.
-   - Food Details: Shows serving size, calories, protein, sugar, fat, and allergen alerts.
-   - Register: Brand owners can add products or upload a CSV file to register products.
+   - Registry Score: Shows whether the code matches an active registry record, matches a recalled record, or is not registered. A copied code also matches, so the score cannot show whether an item is genuine or a copy.
+   - Food Details: Shows reference serving size, calories, protein, sugar, fat, and allergen details where available. Shoppers should check the package for current values.
+   - Register: Brand owners can add demo records individually or with a CSV file.
 ${context ? `\nActive Product Context:\n${context}` : ''}
 
 Style: Use short, direct answers in everyday language. Do not claim checks against external databases or packaging inspections. The app registry contains demo records. A code match does not prove physical authenticity. Say when details are unknown; never invent nutrition, allergens, safety licenses, or sources.`;
@@ -1022,12 +1016,12 @@ Style: Use short, direct answers in everyday language. Do not claim checks again
     if (q.includes('food') || q.includes('nutrition') || q.includes('calorie') || q.includes('sugar') || q.includes('ingredient')) {
       return res.json({
         success: true,
-        text: `**Food Product Verification & Nutrition:**
-Trust Chain scans food items (like Oreo, Nutella, Maggi, Amul Butter, Lay's) and reveals:
-1. **Product details**: Available catalog information and serving amounts.
-2. **Nutrition Facts**: Reference nutrition details where available. Check your package for current values.
-3. **Ingredients & Allergens**: Full ingredient breakdown and allergen warnings (Milk, Wheat, Soy, Nuts).
-4. **Safety & Shelf Life**: FSSAI/FDA license numbers, best before guidance, and green vegetarian/non-veg seals.`
+        text: `**Food Product Details & Nutrition:**
+For food items in its sample catalog (like Oreo, Nutella, Maggi, Amul Butter, Lay's), Trust Chain shows reference information where available:
+1. **Product details**: Catalog information and serving amounts.
+2. **Nutrition Facts**: Reference nutrition values. Check your package for current values.
+3. **Ingredients & Allergens**: Listed ingredients and allergens (such as milk, wheat, soy or nuts).
+4. **Safety & Shelf Life**: License numbers, best before guidance, and vegetarian/non-veg marks when the catalog has them.`
       });
     }
 
@@ -1036,6 +1030,14 @@ Trust Chain scans food items (like Oreo, Nutella, Maggi, Amul Butter, Lay's) and
         success: true,
         text: `**Barcode Verification (EAN-13 / UPC-A):**
 A retail barcode identifies a product type. Trust Chain compares the complete code with its app registry. It does not query GS1 or detect copied stickers. A matching code cannot prove that the physical item is genuine.`
+      });
+    }
+
+    if (q.includes('genuine') || q.includes('authentic') || q.includes('fake') || q.includes('counterfeit')) {
+      return res.json({
+        success: true,
+        text: `**Can Trust Chain tell if a product is genuine?**
+No. Trust Chain checks whether the complete scanned code is in its demo registry and whether that record is recalled. A copied code also matches, so a match cannot prove the physical item is genuine. Check the packaging and buy from a trusted seller, or contact the brand.`
       });
     }
 
@@ -1049,7 +1051,7 @@ Brand accounts can add multiple products with a CSV file. Head to the **Register
 
     return res.json({
       success: true,
-      text: `Trust Chain secures commercial goods and brand authenticity. You can scan barcodes or QR codes on everyday food, beverages, personal care, and electronics, inspect nutritional and safety details, or register items individually or in bulk. What would you like to check?`
+      text: `Trust Chain is a demo that checks whether a scanned barcode or QR code is in its app registry. A match cannot prove a product is genuine. You can also view reference nutrition and safety details where available, or register demo items individually or in bulk. What would you like to check?`
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

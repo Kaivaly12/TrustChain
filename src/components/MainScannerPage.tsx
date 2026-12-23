@@ -525,9 +525,12 @@ export const MainScannerPage: React.FC<MainScannerPageProps> = ({
                         </div>
 
                         <div className="p-2.5 rounded-xl bg-white border border-[#bccac0]/30">
-                          <span className="text-[10px] text-[#6d7a72] block">Origin</span>
-                          <span className="font-bold text-[#1a1c1a] text-xs block mt-0.5 truncate" title={webIntel?.countryOfOrigin || 'International'}>
-                            {webIntel?.countryOfOrigin?.split('(')[0]?.trim() || 'Not available'}
+                          <span className="text-[10px] text-[#6d7a72] block">{record ? 'Registered Origin' : 'Catalog Country'}</span>
+                          <span
+                            className="font-bold text-[#1a1c1a] text-xs block mt-0.5 truncate"
+                            title={record ? record.originLocation : webIntel?.countryOfOrigin || 'Not available'}
+                          >
+                            {record ? record.originLocation : webIntel?.countryOfOrigin?.split('(')[0]?.trim() || 'Not available'}
                           </span>
                         </div>
 
@@ -545,6 +548,22 @@ export const MainScannerPage: React.FC<MainScannerPageProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {record && (
+                        <div className="pt-1 text-xs text-[#3d4a42] space-y-0.5">
+                          <p>
+                            Registered batch: <strong className="font-mono text-[#1a1c1a]">{record.batchNumber}</strong>
+                          </p>
+                          <p>
+                            Registered origin: <strong className="text-[#1a1c1a]">{record.originLocation}</strong>
+                          </p>
+                          {webIntel?.countryOfOrigin && webIntel.countryOfOrigin !== 'Not available' && (
+                            <p className="text-[#6d7a72]">
+                              Catalog country (reference only): {webIntel.countryOfOrigin}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

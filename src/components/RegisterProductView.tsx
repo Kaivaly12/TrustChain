@@ -335,10 +335,10 @@ export const RegisterProductView: React.FC<RegisterProductViewProps> = ({
             <span>Brand & Manufacturer Portal</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1a1c1a] flex items-center gap-2">
-            Register Authentic Products
+            Register Demo Products
           </h1>
           <p className="text-sm text-[#3d4a42] mt-1">
-            Add verified products to the official catalog. When shoppers scan your barcode, it immediately confirms as <strong>100% Genuine</strong> with full specifications.
+            Add product records to this tab's local demo registry. Scanning a registered code shows a registry match with the details you entered. It cannot confirm that a physical item is genuine, because a copied code also matches.
           </p>
         </div>
 
@@ -529,7 +529,7 @@ export const RegisterProductView: React.FC<RegisterProductViewProps> = ({
           <div className="lg:col-span-5 p-6 rounded-2xl bg-white border border-[#bccac0]/30 shadow-sm space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-[#bccac0]/25">
               <span className="text-xs uppercase tracking-wider text-[#3d4a42] font-semibold">
-                Verified Product Record
+                Demo Registry Record
               </span>
               <span className="material-symbols-outlined text-[#006948] text-[20px]">verified_user</span>
             </div>
@@ -569,7 +569,7 @@ export const RegisterProductView: React.FC<RegisterProductViewProps> = ({
                       className="flex-1 py-2 px-3 rounded-lg bg-[#006948] text-white text-xs font-semibold hover:bg-[#00855d] transition-all flex items-center justify-center gap-1 cursor-pointer shadow-xs"
                     >
                       <span className="material-symbols-outlined text-[14px]">qr_code_scanner</span>
-                      Scan & Verify Now
+                      Scan Now
                     </button>
                   </div>
                 </div>
@@ -957,17 +957,17 @@ export const RegisterProductView: React.FC<RegisterProductViewProps> = ({
                   </div>
                   <div>
                     <h3 className="text-base sm:text-lg font-extrabold text-[#006948]">
-                      Batch Successfully Inscribed to Blockchain!
+                      Batch Added to the Demo Registry
                     </h3>
                     <p className="text-xs text-[#3d4a42]">
-                      Mined into <strong>Block #{batchMintResult.newBlock.blockNumber}</strong> with {batchMintResult.newRecords.length} confirmed cryptographic transactions.
+                      Added {batchMintResult.newRecords.length} local demo records as <strong>Block #{batchMintResult.newBlock.blockNumber}</strong>. They are lost after a page reload and do not establish physical authenticity.
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-[#006948] text-white text-xs font-mono font-bold">
-                    Merkle Verified: 100% Genuine
+                    Local demo records
                   </span>
                 </div>
               </div>
